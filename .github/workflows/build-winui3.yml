@@ -39,63 +39,20 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile "winui3_src.zip"
           Expand-Archive -Path "winui3_src.zip" -DestinationPath "." -Force
           Get-ChildItem "winui3" | Select-Object Name | Format-Table | Out-String | Write-Output
-          Get-ChildItem "winui3/Assets" | Select-Object Name, Length | Format-Table | Out-String | Write-Output
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
 
-      - name: Publish WinUI 3 app
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build, test and package
         shell: pwsh
         continue-on-error: true
         run: |
-          $ErrorActionPreference = "Continue"
-          "start $(Get-Date -Format o)" | Out-File build.log -Encoding utf8
-          dotnet --info *>> build.log
-          dotnet restore winui3/CDriveCleaner.csproj -r win-x64 *>> build.log
-          dotnet publish winui3/CDriveCleaner.csproj -c Release -r win-x64 --self-contained true -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true -o publish *>> build.log
-          $code = $LASTEXITCODE
-          "publish_exit=$code" | Out-File publish_exit.txt -Encoding utf8
-          Write-Output "publish_exit=$code"
-          exit 0
-
-      - name: Self test
-        shell: pwsh
-        run: |
-          if (Test-Path "publish/CDriveCleaner.exe") {
-            $p = Start-Process -FilePath "publish/CDriveCleaner.exe" -ArgumentList "--selftest", "--selftest-out=selftest.json" -Wait -PassThru -NoNewWindow -RedirectStandardOutput selftest-stdout.txt -RedirectStandardError selftest-stderr.txt
-            "selftest_exit=$($p.ExitCode)" | Out-File selftest_exit.txt -Encoding utf8
-            if (Test-Path selftest.json) { Get-Content selftest.json -Raw }
-            $err = Join-Path $env:APPDATA "DeepSeekCleaner\error.log"
-            if (Test-Path $err) { Copy-Item $err error-selftest.log -Force }
-          } else {
-            "no publish exe" | Out-File selftest_exit.txt -Encoding utf8
-          }
-
-      - name: UI screenshots
-        shell: pwsh
-        run: |
-          if (Test-Path "publish/CDriveCleaner.exe") {
-            $p = Start-Process -FilePath "publish/CDriveCleaner.exe" -ArgumentList "--demo", "--shot-all=shots" -PassThru -NoNewWindow -RedirectStandardOutput shots-stdout.txt -RedirectStandardError shots-stderr.txt
-            if (-not $p.WaitForExit(90000)) {
-              try { $p.Kill() } catch {}
-              "shots_exit=timeout" | Out-File shots_exit.txt -Encoding utf8
-            } else {
-              "shots_exit=$($p.ExitCode)" | Out-File shots_exit.txt -Encoding utf8
-            }
-            Get-ChildItem shots -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table | Out-String | Out-File shots-list.txt -Encoding utf8
-            $err = Join-Path $env:APPDATA "DeepSeekCleaner\error.log"
-            if (Test-Path $err) { Copy-Item $err error-ui.log -Force }
-          }
-
-      - name: Package
-        shell: pwsh
-        run: |
-          if (Test-Path "publish/CDriveCleaner.exe") {
-            Compress-Archive -Path "publish/*" -DestinationPath "CDriveCleaner-WinUI3-x64.zip" -Force
-          }
-          Get-ChildItem "publish" -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table | Out-String | Out-File publish-list.txt -Encoding utf8
+          pwsh -NoProfile -File winui3/build.ps1
 
       - name: Upload assets
         shell: pwsh
