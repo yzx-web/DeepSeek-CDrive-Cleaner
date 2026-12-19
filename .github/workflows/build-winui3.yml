@@ -1,0 +1,123 @@
+name: Build WinUI3 package
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-winui3.yml"
+      - "payload_winui3_url.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure release exists
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view winui3-latest --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create winui3-latest --repo "${{ github.repository }}" --title "WinUI 3 构建产物" --notes "C盘清理专家 WinUI 3 版自动构建产物（含测试日志与界面截图）" --latest=false
+          } else {
+            Write-Output "release already exists"
+          }
+
+      - name: Download WinUI 3 source
+        shell: pwsh
+        run: |
+          $url = (Get-Content "payload_winui3_url.txt" -Raw).Trim()
+          Write-Output "payload: $url"
+          Invoke-WebRequest -Uri $url -OutFile "winui3_src.zip"
+          Expand-Archive -Path "winui3_src.zip" -DestinationPath "." -Force
+          Get-ChildItem "winui3" | Select-Object Name | Format-Table | Out-String | Write-Output
+          Get-ChildItem "winui3/Assets" | Select-Object Name, Length | Format-Table | Out-String | Write-Output
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish WinUI 3 app
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = "Continue"
+          "start $(Get-Date -Format o)" | Out-File build.log -Encoding utf8
+          dotnet --info *>> build.log
+          dotnet restore winui3/CDriveCleaner.csproj -r win-x64 *>> build.log
+          dotnet publish winui3/CDriveCleaner.csproj -c Release -r win-x64 --self-contained true -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true -o publish *>> build.log
+          $code = $LASTEXITCODE
+          "publish_exit=$code" | Out-File publish_exit.txt -Encoding utf8
+          Write-Output "publish_exit=$code"
+          exit 0
+
+      - name: Self test
+        shell: pwsh
+        run: |
+          if (Test-Path "publish/CDriveCleaner.exe") {
+            $p = Start-Process -FilePath "publish/CDriveCleaner.exe" -ArgumentList "--selftest", "--selftest-out=selftest.json" -Wait -PassThru -NoNewWindow -RedirectStandardOutput selftest-stdout.txt -RedirectStandardError selftest-stderr.txt
+            "selftest_exit=$($p.ExitCode)" | Out-File selftest_exit.txt -Encoding utf8
+            if (Test-Path selftest.json) { Get-Content selftest.json -Raw }
+            $err = Join-Path $env:APPDATA "DeepSeekCleaner\error.log"
+            if (Test-Path $err) { Copy-Item $err error-selftest.log -Force }
+          } else {
+            "no publish exe" | Out-File selftest_exit.txt -Encoding utf8
+          }
+
+      - name: UI screenshots
+        shell: pwsh
+        run: |
+          if (Test-Path "publish/CDriveCleaner.exe") {
+            $p = Start-Process -FilePath "publish/CDriveCleaner.exe" -ArgumentList "--demo", "--shot-all=shots" -PassThru -NoNewWindow -RedirectStandardOutput shots-stdout.txt -RedirectStandardError shots-stderr.txt
+            if (-not $p.WaitForExit(90000)) {
+              try { $p.Kill() } catch {}
+              "shots_exit=timeout" | Out-File shots_exit.txt -Encoding utf8
+            } else {
+              "shots_exit=$($p.ExitCode)" | Out-File shots_exit.txt -Encoding utf8
+            }
+            Get-ChildItem shots -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table | Out-String | Out-File shots-list.txt -Encoding utf8
+            $err = Join-Path $env:APPDATA "DeepSeekCleaner\error.log"
+            if (Test-Path $err) { Copy-Item $err error-ui.log -Force }
+          }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          if (Test-Path "publish/CDriveCleaner.exe") {
+            Compress-Archive -Path "publish/*" -DestinationPath "CDriveCleaner-WinUI3-x64.zip" -Force
+          }
+          Get-ChildItem "publish" -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table | Out-String | Out-File publish-list.txt -Encoding utf8
+
+      - name: Upload assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $files = @("build.log", "publish_exit.txt", "selftest.json", "selftest_exit.txt", "selftest-stdout.txt", "selftest-stderr.txt",
+                     "error-selftest.log", "shots_exit.txt", "shots-stdout.txt", "shots-stderr.txt", "shots-list.txt",
+                     "error-ui.log", "publish-list.txt", "CDriveCleaner-WinUI3-x64.zip")
+          foreach ($f in $files) {
+            if (Test-Path $f) {
+              gh release upload winui3-latest $f --repo "${{ github.repository }}" --clobber
+            }
+          }
+          Get-ChildItem shots -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object {
+            gh release upload winui3-latest $_.FullName --repo "${{ github.repository }}" --clobber
+          }
+
+      - name: Check result
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "publish/CDriveCleaner.exe")) {
+            Write-Error "publish failed"
+            exit 1
+          }
