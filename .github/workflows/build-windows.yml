@@ -35,13 +35,13 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r "payload/source/DeepSeekCleaner/requirements.txt"
+          python -m pip install -r "payload/source/CDriveCleaner/requirements.txt"
           python -m pip install "pyinstaller==6.16.0"
           python -c "import PySide6, PyInstaller; print('PySide6', PySide6.__version__, 'PyInstaller', PyInstaller.__version__)"
 
       - name: Legacy cleanup smoke test
         shell: pwsh
-        working-directory: payload/source/DeepSeekCleaner
+        working-directory: payload/source/CDriveCleaner
         run: |
           $fake = Join-Path $env:TEMP "C盘清理专家5代.exe"
           Copy-Item "$env:SystemRoot\System32\ping.exe" $fake -Force
@@ -62,7 +62,7 @@ jobs:
 
       - name: Build executable
         shell: pwsh
-        working-directory: payload/source/DeepSeekCleaner
+        working-directory: payload/source/CDriveCleaner
         run: |
           python -m PyInstaller --noconfirm --clean build_win.spec
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -70,8 +70,8 @@ jobs:
       - name: Self-test executable
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE "payload/source/DeepSeekCleaner/dist/DeepSeekCleaner.exe"
-          $report = Join-Path $env:APPDATA "DeepSeekCleaner/selftest.json"
+          $exe = Join-Path $env:GITHUB_WORKSPACE "payload/source/CDriveCleaner/dist/CDriveCleaner.exe"
+          $report = Join-Path $env:APPDATA "CDriveCleaner/selftest.json"
           Remove-Item $report -Force -ErrorAction SilentlyContinue
           $p = Start-Process -FilePath $exe -ArgumentList "--selftest" -Wait -PassThru
           if (-not (Test-Path $report)) { throw "selftest.json not found" }
@@ -94,7 +94,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Join-Path $folder "界面预览") | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $folder "源码") | Out-Null
 
-          $exe = Join-Path $env:GITHUB_WORKSPACE "payload/source/DeepSeekCleaner/dist/DeepSeekCleaner.exe"
+          $exe = Join-Path $env:GITHUB_WORKSPACE "payload/source/CDriveCleaner/dist/CDriveCleaner.exe"
           Copy-Item $exe (Join-Path $folder "C盘清理专家最终版.exe")
           Copy-Item "payload/docs/使用说明.txt" $folder
           Copy-Item "payload/docs/更新说明-最终版.txt" $folder
@@ -102,10 +102,10 @@ jobs:
           Copy-Item "payload/docs/源码说明.md" (Join-Path $folder "源码")
           Copy-Item "payload/docs/requirements-dev.txt" (Join-Path $folder "源码")
           Copy-Item "payload/previews/*.png" (Join-Path $folder "界面预览")
-          Copy-Item "payload/source/DeepSeekCleaner" (Join-Path $folder "源码/DeepSeekCleaner") -Recurse
-          Get-ChildItem (Join-Path $folder "源码/DeepSeekCleaner") -Filter "__pycache__" -Recurse -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item (Join-Path $folder "源码/DeepSeekCleaner/build") -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item (Join-Path $folder "源码/DeepSeekCleaner/dist") -Recurse -Force -ErrorAction SilentlyContinue
+          Copy-Item "payload/source/CDriveCleaner" (Join-Path $folder "源码/CDriveCleaner") -Recurse
+          Get-ChildItem (Join-Path $folder "源码/CDriveCleaner") -Filter "__pycache__" -Recurse -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $folder "源码/CDriveCleaner/build") -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $folder "源码/CDriveCleaner/dist") -Recurse -Force -ErrorAction SilentlyContinue
 
           $appExe = Join-Path $folder "C盘清理专家最终版.exe"
           $hash = (Get-FileHash $appExe -Algorithm SHA256).Hash.ToLower()
@@ -129,7 +129,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: C盘清理专家最终版
-          path: payload/source/DeepSeekCleaner/dist/DeepSeekCleaner.exe
+          path: payload/source/CDriveCleaner/dist/CDriveCleaner.exe
           if-no-files-found: error
 
       - name: Upload release asset
@@ -137,6 +137,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete-asset v4.1.0 "DeepSeek-v4.1-CDrive-Cleaner.zip" -y 2>/dev/null || true
           gh release upload v4.1.0 "$RELEASE_ZIP" --clobber
           gh release edit v4.1.0 --notes-file payload/RELEASE_NOTES.md
